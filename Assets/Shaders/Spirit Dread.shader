@@ -1,4 +1,5 @@
 // A cold blue creeping in from the edges of the view as the evil spirit nears, its edge rippling and shaking harder the closer it is.
+// Grain and Torn Lines, when set, also break up the whole view like a bad picture as it nears.
 // Drawn in each eye's own screen space, so both eyes match.
 Shader "Look Again/Spirit Dread"
 {
@@ -9,6 +10,8 @@ Shader "Look Again/Spirit Dread"
         _EdgeColor ("Edge Glow", Color) = (0.35, 0.65, 1, 1)
         _Softness ("Edge Softness", Range(0.05, 1)) = 0.35
         _Shake ("Shake", Range(0, 1)) = 0.6
+        _Grain ("Grain", Range(0, 1)) = 0
+        _Tear ("Torn Lines", Range(0, 1)) = 0
     }
     SubShader
     {
@@ -34,6 +37,8 @@ Shader "Look Again/Spirit Dread"
             half4 _EdgeColor;
             half _Softness;
             half _Shake;
+            half _Grain;
+            half _Tear;
             CBUFFER_END
 
             struct Attributes
@@ -97,7 +102,18 @@ Shader "Look Again/Spirit Dread"
                 half cover = smoothstep(edge - _Softness, edge + _Softness * 0.6, radius);
                 half glow = exp(-pow((radius - edge) * 9, 2));
                 half3 color = lerp(_Color.rgb, _EdgeColor.rgb, glow * 0.6);
-                return half4(color, saturate(cover * _Color.a + glow * 0.35) * saturate(_Strength * 1.6));
+                half alpha = saturate(cover * _Color.a + glow * 0.35) * saturate(_Strength * 1.6);
+
+                // Grain over the whole view, and lines torn across it in twitches, growing as it nears
+                float frame = floor(t * 24);
+                float2 cell = floor((input.screen + 1) * 360);
+                half grain = Hash11(cell.x * 0.37 + cell.y * 113.1 + frame * 17.7);
+                half tear = step(1 - _Tear * 0.25 * close, Hash11(floor((input.screen.y + 1) * 60) + frame * 7.3));
+                half noise = saturate((_Grain * 0.35 * saturate(radius * 0.9 - 0.1) + tear * 0.4) * _Strength * _Strength);
+                half3 noiseColor = tear > 0 ? _EdgeColor.rgb * 0.6 : grain.xxx * 0.7;
+                half total = saturate(alpha + noise * (1 - alpha));
+                color = (color * alpha + noiseColor * noise * (1 - alpha)) / max(total, 0.0001);
+                return half4(color, total);
             }
             ENDHLSL
         }

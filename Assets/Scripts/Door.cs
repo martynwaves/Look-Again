@@ -52,6 +52,9 @@ public class Door : MonoBehaviour
     [Tooltip("Swung open by a script such as a hidden lever, played instead of the creak for that swing.")]
     [SerializeField] AudioClip openClip;
 
+    [Tooltip("A heavy bang as the door is slammed into its frame, on top of the click shut.")]
+    [SerializeField] AudioClip slamClip;
+
     // Whether the player has yet grabbed any door
     public static bool EverGrabbed { get; private set; }
 
@@ -61,6 +64,12 @@ public class Door : MonoBehaviour
         set => locked = value;
     }
 
+    // Whether someone has hold of it
+    public bool Held => holder != null;
+
+    // Whether it stands shut in its frame, not held or swinging
+    public bool Shut => holder == null && swung >= 1f && speed == 0f && Mathf.Abs(angle) < latchAngle;
+
     XRSimpleInteractable interactable;
     Quaternion closed;
     Vector3 middle;
@@ -68,7 +77,7 @@ public class Door : MonoBehaviour
     Vector3 heldPoint;
     float angle, speed, grabAngle, handTurn, lastHand;
     float fromAngle, toAngle, swung = 1f, rattle, heardAngle;
-    bool openedByScript, wasOpen;
+    bool openedByScript, wasOpen, slamming;
 
     void Awake()
     {
@@ -108,7 +117,7 @@ public class Door : MonoBehaviour
             Rattle();
             return;
         }
-        openedByScript = false;
+        openedByScript = slamming = false;
         swung = 1f;
         speed = 0f;
         grabAngle = angle;
@@ -122,8 +131,8 @@ public class Door : MonoBehaviour
         Latch();
     }
 
-    // Shakes the locked door in its frame
-    void Rattle()
+    // Shakes the door in its frame, as when pulled while locked, or pushed at from the other side by something such as the evil spirit
+    public void Rattle()
     {
         rattle = rattleTime;
         Sfx.PlayOneShot(knock, rattleClip, 1f, 0.08f);
@@ -159,7 +168,20 @@ public class Door : MonoBehaviour
         toAngle = Mathf.Approximately(away, 0f) ? other : away;
         swung = 0f;
         openedByScript = true;
+        slamming = false;
         Sfx.PlayOneShot(knock, openClip, 1f, 0f);
+    }
+
+    // Swings the door shut by itself, hard and fast, as if slammed; does nothing while it's held or already shut
+    public void Slam()
+    {
+        if (holder != null || Mathf.Abs(angle) < 1f) return;
+        speed = 0f;
+        fromAngle = angle;
+        toAngle = 0f;
+        swung = 0f;
+        openedByScript = false;
+        slamming = true;
     }
 
     // Whether turning by the first angle takes the door's middle further from the point than turning by the second does
@@ -212,9 +234,14 @@ public class Door : MonoBehaviour
         {
             // A full scripted swing takes swingTime, a shorter one about as much less
             float span = Mathf.Abs(toAngle - fromAngle) / Mathf.Max(Mathf.Max(maxAngle, -minAngle), 1f);
-            swung = Mathf.MoveTowards(swung, 1f, dt / Mathf.Max(swingTime * span, 0.001f));
-            angle = Mathf.Lerp(fromAngle, toAngle, Mathf.SmoothStep(0f, 1f, swung));
-            if (swung >= 1f) openedByScript = false;
+            // A slam takes a fraction of the time, and speeds up all the way into the frame
+            swung = Mathf.MoveTowards(swung, 1f, dt / Mathf.Max(swingTime * span * (slamming ? 0.2f : 1f), 0.001f));
+            angle = Mathf.Lerp(fromAngle, toAngle, slamming ? swung * swung : Mathf.SmoothStep(0f, 1f, swung));
+            if (swung >= 1f)
+            {
+                if (slamming) Sfx.PlayOneShot(knock, slamClip, 1f, 0.06f);
+                openedByScript = slamming = false;
+            }
         }
         else if (speed != 0f)
         {

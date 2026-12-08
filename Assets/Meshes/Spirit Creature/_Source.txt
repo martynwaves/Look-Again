@@ -1,0 +1,4 @@
+Spirit Creature Poses.fbx and Textures/Spirit/Spirit Creature Normal.png
+Source: "3D Horror Game Monster" by City Building Game Art / HorrorGameMaker.com
+https://opengameart.org/content/3d-horror-game-monster  (Poses.zip, Poses_Single.fbx and the normal map, scaled to 2048)
+License: CC0 (public domain). Credit is optional.

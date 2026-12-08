@@ -1,5 +1,6 @@
 // The ghost orb, an evil spirit's source that only the camera shows: it bobs and drifts in the dark.
-// Holding a lit lantern out close by for a few seconds dispels it for good; meanwhile the camera comes up to the eye by itself, so the player sees it go.
+// Holding a lit lantern out close by for a few seconds dispels it; meanwhile the camera comes up to the eye by itself, so the player sees it go.
+// It's gone for good unless something such as its spirit makes it form again.
 
 using TMPro;
 using UnityEngine;
@@ -49,12 +50,15 @@ public class GhostOrb : MonoBehaviour
     Transform[] grounded;
     Vector3[] groundedScale;
     ParticleSystem motes;
+    Transform motesParent;
+    Vector3 motesPosition;
+    Quaternion motesRotation;
     TMP_Text tip;
     Vector3 rest, restScale;
     float progress, gone;
     bool done;
 
-    // Whether it's been dispelled for good
+    // Whether it's been dispelled, and not formed again since
     public bool Dispelled => done;
 
     // Where the orb hovers
@@ -66,11 +70,33 @@ public class GhostOrb : MonoBehaviour
         if (!done) progress = 0f;
     }
 
+    // Forms again, whole, at a spot on the floor, after being dispelled
+    public void Reform(Vector3 at)
+    {
+        done = false;
+        progress = gone = 0f;
+        transform.position = at;
+        if (motes != null)
+        {
+            motes.transform.SetParent(motesParent, false);
+            motes.transform.SetLocalPositionAndRotation(motesPosition, motesRotation);
+            motes.Clear(true);
+            motes.Play(true);
+        }
+        gameObject.SetActive(true);
+    }
+
     void Awake()
     {
         rest = body.localPosition;
         restScale = body.localScale;
         motes = GetComponentInChildren<ParticleSystem>();
+        if (motes != null)
+        {
+            motesParent = motes.transform.parent;
+            motesPosition = motes.transform.localPosition;
+            motesRotation = motes.transform.localRotation;
+        }
         // The parts that stay on the ground, such as the light it casts on the floor, shrink away with it
         var ground = new System.Collections.Generic.List<Transform>();
         foreach (Renderer part in GetComponentsInChildren<Renderer>())
@@ -116,7 +142,8 @@ public class GhostOrb : MonoBehaviour
 
         if (finished)
         {
-            if (motes != null) Destroy(motes.gameObject);
+            // Kept, hidden with the orb, in case it forms again
+            if (motes != null) motes.Clear(true);
             Sfx.Stop(hum);
             gameObject.SetActive(false);
         }

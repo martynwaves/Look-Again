@@ -123,6 +123,9 @@ public class Player : MonoBehaviour
     // Where the game starts, which the eyes are put back over after being caught
     public Vector3 SpawnPoint => spawn;
 
+    // How high the eyes are held above the floor, in meters; the usual 1.6 where the real height is kept
+    public float EyeHeight => eyeHeight > 0f ? eyeHeight : 1.6f;
+
     // Moves the player back to the start, facing the start target again in a headset
     public void Respawn()
     {
