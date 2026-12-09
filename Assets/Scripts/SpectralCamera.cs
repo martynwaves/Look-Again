@@ -22,16 +22,33 @@ public class SpectralCamera : HeldTool
     // Whether spectral objects show across the whole view rather than only in the window, which is while looking through in a headset
     public static bool FullView => current != null && current.Headset && current.looking;
 
-    // Asks for the camera at the eye this frame, whether or not the player holds it there, such as while dispelling a spirit
-    public static void RequestView() => requestedFrame = Time.frameCount;
-
     // Whether a point is in sight through the camera, walls or not: inside the frame within some distance, from the first moment it's raised to the last of lowering it
     public static bool Sees(Vector3 point, float maxDistance)
     {
         if (current == null || current.View == null || Reveal <= 0f) return false;
+        return (point - current.View.transform.position).magnitude <= maxDistance && InFrame(point);
+    }
+
+    // Whether any part of something is in sight through the camera, such as the head of a figure standing close, whose middle is below the frame
+    public static bool Sees(Bounds bounds, float maxDistance)
+    {
+        if (current == null || current.View == null || Reveal <= 0f) return false;
+        Vector3 eye = current.View.transform.position;
+        if ((bounds.ClosestPoint(eye) - eye).magnitude > maxDistance) return false;
+        Vector3 c = bounds.center, e = bounds.extents;
+        // Its middle, the middles of its faces and its corners
+        for (int x = -1; x <= 1; x++)
+            for (int y = -1; y <= 1; y++)
+                for (int z = -1; z <= 1; z++)
+                    if (Mathf.Abs(x) + Mathf.Abs(y) + Mathf.Abs(z) != 2 && InFrame(c + Vector3.Scale(e, new Vector3(x, y, z)))) return true;
+        return false;
+    }
+
+    // Whether a point lies inside the camera's frame
+    static bool InFrame(Vector3 point)
+    {
         Camera view = current.View;
         Vector3 toPoint = point - view.transform.position;
-        if (toPoint.magnitude > maxDistance) return false;
         if (current.Headset)
         {
             Vector3 local = view.transform.InverseTransformDirection(toPoint);
@@ -42,8 +59,6 @@ public class SpectralCamera : HeldTool
         Vector3 onScreen = view.WorldToViewportPoint(point);
         return onScreen.z > 0f && Mathf.Abs(onScreen.x - 0.5f) <= current.windowOnScreen.x * 0.5f && Mathf.Abs(onScreen.y - 0.5f) <= current.windowOnScreen.y * 0.5f;
     }
-
-    static int requestedFrame = -10;
 
     [Header("Viewfinder")]
     [SerializeField] Transform viewfinder;
@@ -84,7 +99,7 @@ public class SpectralCamera : HeldTool
     readonly System.Collections.Generic.List<Renderer> hiddenParts = new();
     Vector3 modelMiddle;
     float modelWidth = 0.12f, collapse, collapseStart, startDistance, revealLeft = 1f;
-    bool looking, collapsing, lookedThrough, autoRaised, modelShown = true, wasUp;
+    bool looking, collapsing, lookedThrough, modelShown = true, wasUp;
 
     public SpectralCamera() : base("Spectral Camera", "<Keyboard>/f") { }
 
@@ -149,13 +164,6 @@ public class SpectralCamera : HeldTool
     {
         bool wasLooking = looking;
         bool raised = WantsLook();
-        // Asked for and not already held to the eye, it's taken up there from the belt or hand, and put back after
-        autoRaised = Time.frameCount - requestedFrame <= 1 && !looking;
-        if (autoRaised)
-        {
-            raised = true;
-            if (Headset) looking = true;
-        }
         if (wasLooking && !looking && Headset)
         {
             collapsing = true;
@@ -170,10 +178,8 @@ public class SpectralCamera : HeldTool
         return raised || collapsing;
     }
 
-    protected override bool TakesOut => !Headset || autoRaised;
-
-    // In a headset, looking through means raising the controller that holds the camera up to the eyes, however it's turned; held out on a ray,
-    // the camera flies in from wherever it is. The controller decides, as the camera itself settles on the eye
+    // In a headset, looking through means raising the controller that holds the camera up to the eyes, however it's turned.
+    // The controller decides, as the camera itself settles on the eye
     bool WantsLook()
     {
         if (!Held || View == null)
@@ -280,7 +286,7 @@ public class SpectralCamera : HeldTool
         Vector3 eye = View.transform.position;
         Pose hand = motion.HandPose;
         float now = Vector3.Distance(HeldCamera.TransformPoint(modelMiddle), eye);
-        // Back to the hand, or to the belt when it was taken up by itself
+        // Back to the hand, or to the belt slot holding it
         Vector3 to = item.firstInteractorSelecting is UnityEngine.XR.Interaction.Toolkit.Interactors.XRSocketInteractor slot ? slot.transform.position
             : hand.position + hand.rotation * Vector3.Scale(modelMiddle, HeldCamera.lossyScale);
         float rest = Vector3.Distance(to, eye);

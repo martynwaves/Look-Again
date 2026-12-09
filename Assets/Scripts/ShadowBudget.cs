@@ -1,4 +1,4 @@
-// Where the renderer can only fit so many shadow maps, as on a standalone headset, switches off the shadow-casting lights over that budget, the least needed first.
+// Where the renderer can only fit so many shadows, in lights it draws or in room on its shadow atlas, switches off the shadow-casting lights over that budget, the least needed first.
 // A light out of view goes at once; one in view but hidden or far fades out, and fades back in once there's room for it. Does nothing where every shadow fits.
 
 using System.Collections.Generic;
@@ -32,24 +32,42 @@ public class ShadowBudget : MonoBehaviour
     readonly List<Managed> order = new();
     readonly List<Light> lanterns = new();
     readonly Plane[] planes = new Plane[6];
-    int budget;
+    float atlas;
+    int maxSlices;
+    UniversalRenderPipelineAsset pipeline;
 
     // The lantern's light is never switched off, so its shadows always have room; a light switched off in the scene is left off
     void Start()
     {
-        budget = UniversalRenderPipeline.maxVisibleAdditionalLights;
-        int total = 0;
+        pipeline = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+        maxSlices = UniversalRenderPipeline.maxVisibleAdditionalLights;
+        atlas = pipeline != null ? pipeline.additionalLightsShadowmapResolution : 0f;
+        float total = 0f;
         foreach (Light light in FindObjectsByType<Light>(FindObjectsInactive.Include))
         {
             if (light.type is not (LightType.Point or LightType.Spot) || light.shadows == LightShadows.None || !light.enabled) continue;
-            total += Slices(light);
+            total += Cost(light);
             if (light.GetComponentInParent<LanternLight>() != null) lanterns.Add(light);
             else lights.Add(new Managed { light = light, intensity = light.intensity });
         }
-        if (total <= budget) enabled = false;
+        if (total <= 1f) enabled = false;
     }
 
     static int Slices(Light light) => light.type == LightType.Point ? 6 : 1;
+
+    // A light's share of what fits: of the lights the renderer draws, or of the shadow atlas at its resolution, whichever it fills faster
+    float Cost(Light light)
+    {
+        float share = Slices(light) / (float)Mathf.Max(maxSlices, 1);
+        if (pipeline == null || atlas <= 0f || !light.TryGetComponent(out UniversalAdditionalLightData data)) return share;
+        int tier = data.additionalLightsShadowResolutionTier;
+        float size = tier == UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierLow ? pipeline.additionalLightsShadowResolutionTierLow
+            : tier == UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierMedium ? pipeline.additionalLightsShadowResolutionTierMedium
+            : tier == UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierHigh ? pipeline.additionalLightsShadowResolutionTierHigh
+            : light.shadowCustomResolution;
+        float area = size / atlas;
+        return Mathf.Max(share, Slices(light) * area * area);
+    }
 
     bool InView(Light light) => GeometryUtility.TestPlanesAABB(planes, new Bounds(light.transform.position, Vector3.one * (2f * light.range)));
 
@@ -73,9 +91,9 @@ public class ShadowBudget : MonoBehaviour
         Transform head = eye.transform;
 
         // Room left once the lantern is counted, handed out to the lights in view first, then nearest and in sight
-        int drawn = 0;
+        float drawn = 0f;
         foreach (Light lamp in lanterns)
-            if (lamp != null && lamp.isActiveAndEnabled && InView(lamp)) drawn += Slices(lamp);
+            if (lamp != null && lamp.isActiveAndEnabled && InView(lamp)) drawn += Cost(lamp);
         order.Clear();
         foreach (Managed m in lights)
         {
@@ -89,13 +107,13 @@ public class ShadowBudget : MonoBehaviour
             order.Add(m);
         }
         order.Sort((a, b) => a.score.CompareTo(b.score));
-        int room = budget - drawn;
+        float room = 1f - drawn;
         foreach (Managed m in order)
         {
-            int slices = Slices(m.light);
-            if (slices > room) continue;
+            float cost = Cost(m.light);
+            if (cost > room) continue;
             m.wanted = true;
-            room -= slices;
+            room -= cost;
         }
 
         // Lights going out make room before any comes back, so the renderer never has more than fits
@@ -105,11 +123,11 @@ public class ShadowBudget : MonoBehaviour
             if (m.light == null || !m.light.enabled || !m.light.gameObject.activeInHierarchy) continue;
             if (m.wanted)
             {
-                if (m.inView) drawn += Slices(m.light);
+                if (m.inView) drawn += Cost(m.light);
                 continue;
             }
             m.fade = m.inView ? Mathf.MoveTowards(m.fade, 0f, step) : 0f;
-            if (m.fade > 0f) drawn += Slices(m.light);
+            if (m.fade > 0f) drawn += Cost(m.light);
             else m.light.enabled = false;
         }
         foreach (Managed m in lights)
@@ -117,9 +135,9 @@ public class ShadowBudget : MonoBehaviour
             if (m.light == null) continue;
             if (m.wanted && !m.light.enabled)
             {
-                int slices = m.inView ? Slices(m.light) : 0;
-                if (drawn + slices > budget) continue;
-                drawn += slices;
+                float cost = m.inView ? Cost(m.light) : 0f;
+                if (drawn + cost > 1f) continue;
+                drawn += cost;
                 m.light.enabled = true;
                 m.fade = m.inView ? 0f : 1f;
             }

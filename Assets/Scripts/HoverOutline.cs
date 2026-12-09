@@ -1,5 +1,5 @@
-// Outlines an item while a hand's laser or reach is on it, the belt would hand it to a hand, or a hand holds it, so it can be found even in the dark.
-// It starts at the same moment the laser takes on the hover look, and is off while the item is up at the eye to look through.
+// Outlines an item, button or door handle while a hand's laser, reach or fingertip is on it, the belt would hand it to a hand, or a hand holds it, so it can be found even in the dark.
+// It may sit on a part of what's grabbed, such as a door's knob, outlining only that part. It's off while the item is up at the eye to look through.
 
 using System.Collections.Generic;
 using TMPro;
@@ -9,7 +9,6 @@ using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
-[RequireComponent(typeof(XRGrabInteractable))]
 public class HoverOutline : MonoBehaviour
 {
     static readonly int ColorId = Shader.PropertyToID("_Color"), ShiftId = Shader.PropertyToID("_Shift"), NearerId = Shader.PropertyToID("_Nearer");
@@ -29,7 +28,7 @@ public class HoverOutline : MonoBehaviour
     [Tooltip("How thick the outline is per meter it is from the eye, so it looks the same size near or far.")]
     [SerializeField] float width = 0.0025f;
 
-    XRGrabInteractable item;
+    XRBaseInteractable item;
     HeldItemMotion motion;
     Material mark, line, unmark;
     MaterialPropertyBlock[] nudges;
@@ -37,7 +36,7 @@ public class HoverOutline : MonoBehaviour
 
     void Awake()
     {
-        item = GetComponent<XRGrabInteractable>();
+        item = GetComponentInParent<XRBaseInteractable>();
         motion = GetComponent<HeldItemMotion>();
         if (shader == null) return;
         // Marks the item, drawn first; then draws it nudged each way where it isn't marked; then wipes the mark for whatever draws later
@@ -78,13 +77,16 @@ public class HoverOutline : MonoBehaviour
     // Whether a hand is on the item or holds it, or the belt would hand it over
     bool Wanted()
     {
-        if (motion != null && motion.EyePose.HasValue) return false;
+        if (item == null || motion != null && motion.EyePose.HasValue) return false;
         foreach (IXRSelectInteractor hand in item.interactorsSelecting)
-            if (hand is NearFarInteractor) return true;
+            if (hand is NearFarInteractor or XRPokeInteractor) return true;
         foreach (IXRHoverInteractor hand in item.interactorsHovering)
-            if (hand is NearFarInteractor) return true;
-        return BeltPointer.Chooses(item);
+            if (hand is NearFarInteractor or XRPokeInteractor) return Near();
+        return item is XRGrabInteractable grab && BeltPointer.Chooses(grab);
     }
+
+    // On a monitor the mouse's laser reaches across the room, so only something close enough to touch is outlined; in a headset the hand's reach already sees to that
+    bool Near() => UnityEngine.XR.XRSettings.isDeviceActive || BeltPointer.InKeyboardReach(item);
 
     // After the toolkit has moved held items for this frame, so the outline doesn't trail them
     [BeforeRenderOrder(XRInteractionUpdateOrder.k_BeforeRenderLineVisual + 1)]

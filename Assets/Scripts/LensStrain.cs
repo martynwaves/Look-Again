@@ -1,5 +1,5 @@
 // The spectral camera can't be held up forever: after a while at the eye its view fogs over with static, until it's no use at all,
-// and anything that stays still only while seen through it (the evil spirit, the watcher) is free to move. Lowering the camera lets it clear again.
+// and anything that stays still only while seen through it (the evil spirit, the watcher) is free to move. Lowering the camera lets it clear again; it clears at once when the player is caught, and hides while the lights are out.
 
 using UnityEngine;
 
@@ -13,6 +13,12 @@ public class LensStrain : MonoBehaviour
 
     // Whether the lens is too fogged to see anything through
     public static bool Blinded => Strain >= 0.85f;
+
+    // Clears the lens at once, as when the spirit catches the player, so nothing hides its face and they start afresh
+    public static void Clear()
+    {
+        if (instance != null) instance.held = instance.strain = 0f;
+    }
 
     [Tooltip("Seconds the camera can stay up before the lens starts to fog.")]
     [SerializeField] float holdTime = 7f;
@@ -54,11 +60,13 @@ public class LensStrain : MonoBehaviour
     void Update()
     {
         float up = SpectralCamera.Reveal;
-        if (up > 0.5f) held += Time.deltaTime;
+        if (!TestSwitches.LensFogs) held = 0f;
+        else if (up > 0.5f) held += Time.deltaTime;
         else held = Mathf.Max(Mathf.Min(held, holdTime + fogTime) - Time.deltaTime * clearRate, 0f);
         strain = Mathf.Clamp01((held - holdTime) / Mathf.Max(fogTime, 0.001f));
 
-        float shown = strain * up;
+        // Nothing to see in the dark, so the fog keeps out of the way while the lights are fully out
+        float shown = Blackout.Level < 0.05f ? 0f : strain * up;
         if (look != null)
         {
             look.SetFloat(StrengthId, shown);

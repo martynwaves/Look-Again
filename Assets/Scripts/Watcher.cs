@@ -103,7 +103,7 @@ public class Watcher : MonoBehaviour
     bool Seen(Transform head)
     {
         Vector3 middle = look != null ? look.bounds.center : transform.position + Vector3.up;
-        if (!SpectralCamera.Sees(middle, 40f)) return false;
+        if (!(look != null ? SpectralCamera.Sees(look.bounds, 40f) : SpectralCamera.Sees(middle, 40f))) return false;
         return !Physics.Linecast(head.position, middle, walls, QueryTriggerInteraction.Ignore);
     }
 

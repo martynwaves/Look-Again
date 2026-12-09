@@ -1,6 +1,6 @@
 // The evil spirit that comes out of the ghost orb. Once the player sets off from the start it drifts straight at them, through walls, freezing while seen through the camera.
 // The nearer it is, the stronger it shows in the camera and the bluer and shakier the view's edges; touching it, even frozen, puts every light out and sends the player back to the start.
-// Dispelling the orb ends it.
+// Dispelling the orb drives it off. Between hunts it keeps away, but comes straight back to guard its orb if the player goes near it.
 // Optionally it waits hidden until the painting falls, then is let loose in the dark; it jumps closer while unseen instead of drifting;
 // it follows the floor through doorways and aisles, rattling shut doors before swinging them open; and it grows bolder once the lever book is pulled.
 
@@ -28,9 +28,6 @@ public class EvilSpirit : MonoBehaviour
     [SerializeField] Material dread;
 
     [Header("Hunting")]
-    [Tooltip("Whether the spirit hunts at all. Untick it to test the rest of the game in peace; it works while playing too.")]
-    [SerializeField] bool huntsPlayer = true;
-
     [Tooltip("How far the player must go from the start, in meters, before the spirit sets out.")]
     [SerializeField] float wakeDistance = 2f;
 
@@ -101,6 +98,12 @@ public class EvilSpirit : MonoBehaviour
 
     [Tooltip("Seconds it stays away between hunts, and after catching the player, at least and at most.")]
     [SerializeField] Vector2 quietTime = new(25f, 45f);
+
+    [Tooltip("While it's away, how near its orb the player may come, in meters, before it comes straight back to guard it. 0 leaves the orb unguarded.")]
+    [SerializeField] float guardDistance = 4f;
+
+    [Tooltip("Seconds it holds still on coming back to guard its orb, so the player can catch it in the camera.")]
+    [SerializeField] float guardPause = 1.5f;
 
     [Header("Jumping")]
     [Tooltip("Jumps closer while unseen instead of drifting: just after the camera loses it, then every so often. Off, it drifts as before.")]
@@ -226,9 +229,10 @@ public class EvilSpirit : MonoBehaviour
             return;
         }
 
-        // Switched off, it keeps out of the way until switched back on
-        if (!huntsPlayer)
+        // Switched off, it keeps out of the way until switched back on; its orb still appears once the painting falls
+        if (!TestSwitches.SpiritAppears)
         {
+            if (!awake && releasedBy != null && releasedBy.Fallen && !source.gameObject.activeSelf) source.gameObject.SetActive(true);
             Show(false);
             LayOut(head, 0f);
             return;
@@ -257,21 +261,23 @@ public class EvilSpirit : MonoBehaviour
         // Between hunts it's gone from the level, back at its source, until it comes again
         if (awake && !caught && Waves)
         {
-            if (away && Time.time >= quietUntil)
+            // Back once the quiet stretch is over, or at once if the player goes for its orb meanwhile
+            bool guarding = away && guardDistance > 0f && Flat(head.position - source.Middle).magnitude < guardDistance;
+            if (away && (Time.time >= quietUntil || guarding))
             {
                 away = false;
                 GoHome();
-                Show(true);
+                Show(TestSwitches.SpiritAppears);
+                if (guarding) restUntil = Time.time + guardPause;
                 huntUntil = Time.time + Random.Range(huntTime.x, huntTime.y);
             }
-            else if (!away && Time.time >= huntUntil && !SpectralCamera.Sees(transform.position, spotDistance)) GoAway();
+            else if (!away && Time.time >= huntUntil && !InCamera()) GoAway();
         }
 
         if (awake && !caught && !away && Time.time >= restUntil)
         {
-            Vector3 middle = transform.position;
             // A lens fogged from being held up too long doesn't hold it still
-            bool seen = SpectralCamera.Sees(middle, spotDistance) && !LensStrain.Blinded;
+            bool seen = InCamera() && !LensStrain.Blinded;
             if (jumps) Stalk(head, seen);
             else if (!seen) Drift(head);
             // Touching it catches the player, frozen or not
@@ -308,10 +314,13 @@ public class EvilSpirit : MonoBehaviour
         wasSeen = false;
         rattled = null;
         GoHome();
-        Show(true);
+        Show(TestSwitches.SpiritAppears);
         restUntil = Time.time + restTime * 3f;
         huntUntil = Time.time + Random.Range(huntTime.x, huntTime.y);
     }
+
+    // Whether any part of its body is in the camera's frame, not just its middle, which drops below the frame once it's close
+    bool InCamera() => body != null && body.enabled ? SpectralCamera.Sees(body.bounds, spotDistance) : SpectralCamera.Sees(transform.position, spotDistance);
 
     // Slips away to wait out a quiet stretch
     void GoAway()
@@ -507,6 +516,7 @@ public class EvilSpirit : MonoBehaviour
     {
         caught = true;
         Sfx.Play(caughtSound, 1f, 0f);
+        LensStrain.Clear();
         if (face != null) yield return Lunge();
         Blackout.Fade(false);
         source.Undo();

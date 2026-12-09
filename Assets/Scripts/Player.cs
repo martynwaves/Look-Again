@@ -1,5 +1,5 @@
 // Walks the player with WASD (running while Shift is held), fades a headset's view to black while the head is in a wall or out of the play area,
-// with a line in the middle saying why and how to get out. In a headset it holds the eyes at a set height and starts (and respawns) the player facing the welcome panel. Quits on Esc in builds.
+// with a line in the middle saying why and how to get out. In a headset it keeps the player's real height (or a set eye height, if given) and starts (and respawns) the player facing the welcome panel. Quits on Esc in builds.
 
 using TMPro;
 using Unity.XR.CoreUtils;
@@ -15,6 +15,9 @@ public class Player : MonoBehaviour
 
     [Tooltip("Collider whose horizontal bounds define the walkable area (the floor).")]
     [SerializeField] Collider area;
+
+    [Tooltip("More floors whose horizontal bounds are walkable too, such as the north wing's.")]
+    [SerializeField] Collider[] moreAreas;
 
     [Tooltip("WASD walking speed, in meters per second.")]
     [SerializeField] float moveSpeed = 1.5f;
@@ -42,7 +45,7 @@ public class Player : MonoBehaviour
     [Tooltip("Seconds the headset must track the head before the game turns the player to face the start target, so it has settled.")]
     [SerializeField] float settleTime = 0.4f;
     [Tooltip("How high the eyes stand above the floor in a headset, in meters, however tall the player or wherever the headset puts the floor. 0 keeps the real height.")]
-    [SerializeField] float eyeHeight = 1.6f;
+    [SerializeField] float eyeHeight;
 
     XROrigin origin;
     CharacterController controller;
@@ -215,15 +218,24 @@ public class Player : MonoBehaviour
         controller.Move((forward * input.y + right * input.x) * speed * Time.deltaTime);
     }
 
+    static bool Over(Collider floor, Vector3 point)
+    {
+        Bounds b = floor.bounds;
+        return point.x >= b.min.x && point.x <= b.max.x && point.z >= b.min.z && point.z <= b.max.z;
+    }
+
     // Whether the head has left the play area or gone into a wall or furniture (things that can be picked up don't count)
     Blocked HeadInside()
     {
         if (origin.Camera == null) return Blocked.None;
         Vector3 head = origin.Camera.transform.position;
-        if (area != null)
+        if (area != null && !Over(area, head))
         {
-            Bounds b = area.bounds;
-            if (head.x < b.min.x || head.x > b.max.x || head.z < b.min.z || head.z > b.max.z) return Blocked.OutOfArea;
+            bool elsewhere = false;
+            if (moreAreas != null)
+                foreach (Collider more in moreAreas)
+                    if (more != null && Over(more, head)) elsewhere = true;
+            if (!elsewhere) return Blocked.OutOfArea;
         }
         int count = Physics.OverlapSphereNonAlloc(head, headRadius, hits, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < count; i++)

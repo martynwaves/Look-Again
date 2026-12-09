@@ -46,13 +46,22 @@ public class LeverBookGate : MonoBehaviour
     }
 
     // Lets the book be pulled and shows its glow, for good
-    public void Wake()
+    public void Wake() => Wake(true);
+
+    // Puts the painting down and wakes the book at once and silently, as when the game starts past them
+    public void WakeNow()
+    {
+        if (painting != null) painting.SolveNow();
+        Wake(false);
+    }
+
+    void Wake(bool heard)
     {
         if (Woken) return;
         Woken = true;
         interactable.enabled = true;
         SetGlow(true);
-        if (wakeSound != null) wakeSound.Play();
+        if (heard && wakeSound != null) wakeSound.Play();
         enabled = false;
     }
 

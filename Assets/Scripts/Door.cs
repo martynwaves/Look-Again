@@ -55,9 +55,6 @@ public class Door : MonoBehaviour
     [Tooltip("A heavy bang as the door is slammed into its frame, on top of the click shut.")]
     [SerializeField] AudioClip slamClip;
 
-    // Whether the player has yet grabbed any door
-    public static bool EverGrabbed { get; private set; }
-
     public bool Locked
     {
         get => locked;
@@ -76,14 +73,13 @@ public class Door : MonoBehaviour
     IXRSelectInteractor holder;
     Vector3 heldPoint;
     float angle, speed, grabAngle, handTurn, lastHand;
-    float fromAngle, toAngle, swung = 1f, rattle, heardAngle;
+    float fromAngle, toAngle, swung = 1f, rattle, heardAngle, rattleHeardUntil;
     bool openedByScript, wasOpen, slamming;
 
     void Awake()
     {
         interactable = GetComponent<XRSimpleInteractable>();
         closed = transform.localRotation;
-        EverGrabbed = false;
         // The door's middle, in its own space, tells which way swings away from someone
         Renderer body = GetComponent<Renderer>();
         middle = body != null ? transform.InverseTransformPoint(body.bounds.center) : Vector3.left * 0.5f;
@@ -106,7 +102,6 @@ public class Door : MonoBehaviour
     {
         // The grabbed point stays put relative to the controller, as if held on a stick, so a ray grab swings the door from where it hit
         holder = args.interactorObject;
-        EverGrabbed = true;
         Vector3 grabbed = GrabPoint(holder);
         heldPoint = holder.transform.InverseTransformPoint(grabbed);
         if (interactable is DoorGrab grip) grip.HoldAt(grabbed);
@@ -135,6 +130,9 @@ public class Door : MonoBehaviour
     public void Rattle()
     {
         rattle = rattleTime;
+        // Pulled again while it's still rattling, it shakes on but isn't heard twice over
+        if (Time.time < rattleHeardUntil || rattleClip == null) return;
+        rattleHeardUntil = Time.time + rattleClip.length;
         Sfx.PlayOneShot(knock, rattleClip, 1f, 0.08f);
     }
 
@@ -156,16 +154,34 @@ public class Door : MonoBehaviour
         return far && interactor is IXRRayProvider ray ? ray.rayEndPoint : interactor.GetAttachTransform(interactable).position;
     }
 
+    // The open angle that swings away from a point, whichever way the door can go
+    float AwayAngle(Vector3 awayFrom)
+    {
+        bool maxIsAway = SwingsAway(maxAngle, minAngle, awayFrom);
+        float away = maxIsAway ? maxAngle : minAngle, other = maxIsAway ? minAngle : maxAngle;
+        return Mathf.Approximately(away, 0f) ? other : away;
+    }
+
+    // Stands the door open away from a point at once, unlocked and silent, as when the game starts past it
+    public void OpenNow(Vector3 awayFrom)
+    {
+        locked = false;
+        holder = null;
+        speed = 0f;
+        angle = fromAngle = toAngle = heardAngle = AwayAngle(awayFrom);
+        wasOpen = true;
+        swung = 1f;
+        transform.localRotation = closed * Quaternion.Euler(0f, angle, 0f);
+    }
+
     // Swings the door open away from a point, whichever way it can, and unlocks it
     public void Open(Vector3 awayFrom)
     {
         locked = false;
         holder = null;
         speed = 0f;
-        bool maxIsAway = SwingsAway(maxAngle, minAngle, awayFrom);
-        float away = maxIsAway ? maxAngle : minAngle, other = maxIsAway ? minAngle : maxAngle;
         fromAngle = angle;
-        toAngle = Mathf.Approximately(away, 0f) ? other : away;
+        toAngle = AwayAngle(awayFrom);
         swung = 0f;
         openedByScript = true;
         slamming = false;

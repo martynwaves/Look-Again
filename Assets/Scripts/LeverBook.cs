@@ -39,6 +39,24 @@ public class LeverBook : MonoBehaviour
         rest = transform.localRotation;
     }
 
+    void Start()
+    {
+        if (TestSwitches.StartLeverPulled) PullNow();
+    }
+
+    // Already tipped out and caught, its door open, and the painting before it down; at once and silently
+    void PullNow()
+    {
+        if (TryGetComponent(out LeverBookGate gate)) gate.WakeNow();
+        Pulled = doorOpened = true;
+        pulledFor = -1f;
+        interactable.enabled = false;
+        float end = tilt.length > 0 ? tilt.keys[tilt.length - 1].time : 0f;
+        transform.localRotation = rest * Quaternion.AngleAxis(tilt.Evaluate(end) * tiltAngle, tiltAxis);
+        Camera view = Camera.main;
+        if (door != null) door.OpenNow(view != null ? view.transform.position : transform.position);
+    }
+
     void OnEnable() => interactable.selectEntered.AddListener(OnGrabbed);
     void OnDisable() => interactable.selectEntered.RemoveListener(OnGrabbed);
 

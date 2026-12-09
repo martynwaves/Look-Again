@@ -1,5 +1,5 @@
 // The spectral camera's lens fogging over from being held up too long: a milky haze full of static, with bands rolling through it,
-// thickest at the edges and closing in on the middle as it gets worse. Drawn in each eye's own screen space, so both eyes match.
+// thickest at the edges and closing in on the middle as it gets worse. Drawn in each eye's screen but laid out around straight ahead, so both eyes match.
 Shader "Look Again/Lens Strain"
 {
     Properties
@@ -56,8 +56,10 @@ Shader "Look Again/Lens Strain"
                 Varyings output;
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
-                output.screen = input.uv * 2 - 1;
-                output.positionCS = float4(output.screen, UNITY_NEAR_CLIP_VALUE, 1);
+                float2 ndc = input.uv * 2 - 1;
+                output.positionCS = float4(ndc, UNITY_NEAR_CLIP_VALUE, 1);
+                // Centred on straight ahead, not on this eye's screen, whose middle sits off to one side in a headset; so both eyes see it in the same place
+                output.screen = ndc + float2(UNITY_MATRIX_P._m02, 0);
                 return output;
             }
 

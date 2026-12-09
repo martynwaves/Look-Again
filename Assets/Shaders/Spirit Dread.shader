@@ -1,6 +1,6 @@
 // A cold blue creeping in from the edges of the view as the evil spirit nears, its edge rippling and shaking harder the closer it is.
 // Grain and Torn Lines, when set, also break up the whole view like a bad picture as it nears.
-// Drawn in each eye's own screen space, so both eyes match.
+// Drawn in each eye's screen but laid out around straight ahead, so both eyes match.
 Shader "Look Again/Spirit Dread"
 {
     Properties
@@ -82,8 +82,10 @@ Shader "Look Again/Spirit Dread"
                 Varyings output;
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
-                output.screen = input.uv * 2 - 1;
-                output.positionCS = float4(output.screen, UNITY_NEAR_CLIP_VALUE, 1);
+                float2 ndc = input.uv * 2 - 1;
+                output.positionCS = float4(ndc, UNITY_NEAR_CLIP_VALUE, 1);
+                // Centred on straight ahead, not on this eye's screen, whose middle sits off to one side in a headset; so both eyes see it in the same place
+                output.screen = ndc + float2(UNITY_MATRIX_P._m02, 0);
                 return output;
             }
 

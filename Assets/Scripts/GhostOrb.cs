@@ -1,6 +1,5 @@
-// The ghost orb, an evil spirit's source that only the camera shows: it bobs and drifts in the dark.
-// Holding a lit lantern out close by for a few seconds dispels it; meanwhile the camera comes up to the eye by itself, so the player sees it go.
-// It's gone for good unless something such as its spirit makes it form again.
+// The ghost orb, an evil spirit's source: it bobs and drifts in the dark, shown by the camera or by the lit lantern held in a hand, the nearer the clearer.
+// Holding a lit lantern out close by for a few seconds dispels it, showing fully once that starts; it's gone for good unless something such as its spirit makes it form again.
 
 using TMPro;
 using UnityEngine;
@@ -8,6 +7,8 @@ using UnityEngine.Events;
 
 public class GhostOrb : MonoBehaviour
 {
+    static readonly int LanternRevealId = Shader.PropertyToID("_LanternReveal");
+
     [Tooltip("The part that hovers: the orb itself, its halo and the motes it sheds.")]
     [SerializeField] Transform body;
 
@@ -16,6 +17,16 @@ public class GhostOrb : MonoBehaviour
 
     [Tooltip("Bobs per second.")]
     [SerializeField] float speed = 0.12f;
+
+    [Header("Revealing")]
+    [Tooltip("How far from the orb the lantern held in a hand starts to show it, in meters.")]
+    [SerializeField] float revealRange = 2.5f;
+
+    [Tooltip("How near the lantern must be for the orb to show fully, in meters.")]
+    [SerializeField] float revealFull = 0.6f;
+
+    [Tooltip("Seconds the orb takes to fade fully in or out, as the lantern comes near or goes, or dispelling starts; never popping in or out.")]
+    [SerializeField, UnityEngine.Serialization.FormerlySerializedAs("dispelShowTime")] float revealFade = 1f;
 
     [Header("Dispelling")]
     [Tooltip("How near the lantern must be to dispel the orb, in meters.")]
@@ -49,13 +60,15 @@ public class GhostOrb : MonoBehaviour
     Lantern lantern;
     Transform[] grounded;
     Vector3[] groundedScale;
+    Renderer[] looks;
+    MaterialPropertyBlock revealBlock;
     ParticleSystem motes;
     Transform motesParent;
     Vector3 motesPosition;
     Quaternion motesRotation;
     TMP_Text tip;
     Vector3 rest, restScale;
-    float progress, gone;
+    float progress, gone, revealed, shownLast = -1f;
     bool done;
 
     // Whether it's been dispelled, and not formed again since
@@ -74,7 +87,7 @@ public class GhostOrb : MonoBehaviour
     public void Reform(Vector3 at)
     {
         done = false;
-        progress = gone = 0f;
+        progress = gone = revealed = 0f;
         transform.position = at;
         if (motes != null)
         {
@@ -97,6 +110,8 @@ public class GhostOrb : MonoBehaviour
             motesPosition = motes.transform.localPosition;
             motesRotation = motes.transform.localRotation;
         }
+        looks = GetComponentsInChildren<Renderer>(true);
+        revealBlock = new MaterialPropertyBlock();
         // The parts that stay on the ground, such as the light it casts on the floor, shrink away with it
         var ground = new System.Collections.Generic.List<Transform>();
         foreach (Renderer part in GetComponentsInChildren<Renderer>())
@@ -127,10 +142,14 @@ public class GhostOrb : MonoBehaviour
         }
         else gone = Mathf.MoveTowards(gone, 1f, dt / Mathf.Max(fadeTime, 0.001f));
         Sfx.Loop(hum, 1f - gone, 1f + progress * 0.4f, 3f);
-
-        // The camera comes up while it's being dispelled, and stays until the last motes have settled
         bool finished = done && gone >= 1f && (motes == null || !motes.IsAlive(true));
-        if (shining || done && !finished) SpectralCamera.RequestView();
+
+        // The lit lantern in a hand shows it the nearer it's held; once dispelling starts it shows fully until it's gone. Either way it fades there
+        bool lit = lantern != null && lantern.Shining;
+        float byLantern = lit ? 1f - Mathf.Clamp01(Mathf.InverseLerp(revealFull, revealRange, near)) : 0f;
+        float wanted = Mathf.Max(byLantern * byLantern * (3f - 2f * byLantern), done || progress > 0f && lit ? 1f : 0f);
+        revealed = Mathf.MoveTowards(revealed, wanted, dt / Mathf.Max(revealFade, 0.001f));
+        Show(revealed);
 
         // It shudders harder and shrinks as it's dispelled, then collapses away
         float t = Time.time * speed * 2f * Mathf.PI;
@@ -149,6 +168,20 @@ public class GhostOrb : MonoBehaviour
         }
         // Shown through the camera, or whenever the lantern is held out close by
         else PlayerHints.Show(tip, inRange && (SpectralCamera.Reveal > 0.05f || lantern.Ready) && SetHint(shining), body.position + Vector3.up * 0.4f);
+    }
+
+    // How much the orb shows outside the camera, from 0 to 1
+    void Show(float amount)
+    {
+        if (Mathf.Approximately(amount, shownLast)) return;
+        shownLast = amount;
+        foreach (Renderer look in looks)
+        {
+            if (look == null) continue;
+            look.GetPropertyBlock(revealBlock);
+            revealBlock.SetFloat(LanternRevealId, amount);
+            look.SetPropertyBlock(revealBlock);
+        }
     }
 
     // What the player should do next, close by

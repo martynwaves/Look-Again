@@ -1,12 +1,13 @@
 // The crank lantern's light: it dims and flickers as its charge runs down, and winding the cap recharges it in a spray of sparks, flaring at each new level.
-// In a headset a hand twists the cap or circles round it like a crank; on a monitor the Lantern tool winds it from the keyboard.
+// In a headset the other hand grips anywhere near the cap, then twists or circles round it like a crank; on a monitor the Lantern tool winds it from the keyboard.
 
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Filtering;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
-public class LanternLight : MonoBehaviour
+public class LanternLight : MonoBehaviour, IXRHoverFilter, IXRSelectFilter
 {
     static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -36,6 +37,9 @@ public class LanternLight : MonoBehaviour
 
     [Tooltip("Seconds a full charge lasts. The whole fade, from steady to sputtering out, plays out over this.")]
     [SerializeField] float lastsFor = 150f;
+
+    [Tooltip("How near the cap the other hand must be, in meters, for squeezing its grip to take hold of the cap rather than the lantern.")]
+    [SerializeField] float crankReach = 0.12f;
 
     [Tooltip("How far from the cap's axis a hand must be, in meters, for circling round it to turn the cap.")]
     [SerializeField] float crankRadius = 0.015f;
@@ -109,6 +113,7 @@ public class LanternLight : MonoBehaviour
     XRGrabInteractable item;
     Collider capCollider;
     IXRSelectInteractor winder;
+    NearFarInteractor[] hands;
     Quaternion lastTurn;
     Vector3 lastReach;
     Color lampColor;
@@ -127,11 +132,16 @@ public class LanternLight : MonoBehaviour
     // How many full levels the charge holds
     int Level(float amount) => Mathf.FloorToInt(amount * Mathf.Max(levels, 1) + 1e-4f);
 
+    void Start() => hands = FindObjectsByType<NearFarInteractor>(FindObjectsInactive.Include);
+
     void OnEnable()
     {
         if (crank == null) return;
         crank.selectEntered.AddListener(OnCrankGrabbed);
         crank.selectExited.AddListener(OnCrankReleased);
+        if (item == null) return;
+        item.hoverFilters.Add(this);
+        item.selectFilters.Add(this);
     }
 
     void OnDisable()
@@ -140,6 +150,38 @@ public class LanternLight : MonoBehaviour
         if (crank == null) return;
         crank.selectEntered.RemoveListener(OnCrankGrabbed);
         crank.selectExited.RemoveListener(OnCrankReleased);
+        if (item == null) return;
+        item.hoverFilters.Remove(this);
+        item.selectFilters.Remove(this);
+    }
+
+    // A free hand by the cap of the lantern in the other hand winds it rather than taking it
+    public bool canProcess => isActiveAndEnabled && crank != null;
+    public bool Process(IXRHoverInteractor interactor, IXRHoverInteractable interactable) => !ByCap(interactor);
+    public bool Process(IXRSelectInteractor interactor, IXRSelectInteractable interactable) => !ByCap(interactor);
+
+    // The hand holding the lantern, or null while it isn't in a hand
+    IXRSelectInteractor Holder => item != null && item.isSelected && item.firstInteractorSelecting is NearFarInteractor holder ? holder : null;
+
+    bool ByCap(IXRInteractor hand)
+    {
+        IXRSelectInteractor holder = Holder;
+        if (holder == null || hand is not NearFarInteractor || ReferenceEquals(hand, holder) || !UnityEngine.XR.XRSettings.isDeviceActive) return false;
+        Vector3 at = hand.transform.position;
+        Vector3 nearest = capCollider != null ? BeltSlot.Closest(capCollider, at) : cap != null ? cap.position : transform.position;
+        return Vector3.Distance(nearest, at) <= crankReach;
+    }
+
+    // A grip squeezed near the cap takes hold of it, wherever the hand is round it
+    void TakeCap()
+    {
+        if (winder != null || hands == null || Holder == null) return;
+        foreach (NearFarInteractor hand in hands)
+        {
+            if (hand == null || !hand.isActiveAndEnabled || hand.hasSelection || !hand.logicalSelectState.wasPerformedThisFrame || !ByCap(hand)) continue;
+            crank.interactionManager.SelectEnter((IXRSelectInteractor)hand, (IXRSelectInteractable)crank);
+            return;
+        }
     }
 
     void OnCrankGrabbed(SelectEnterEventArgs args)
@@ -199,6 +241,7 @@ public class LanternLight : MonoBehaviour
     {
         // The cap only grips while a hand holds the lantern; anywhere else, reaching for the top should pick the lantern up
         if (capCollider != null && item != null) capCollider.enabled = item.isSelected && item.firstInteractorSelecting is not XRSocketInteractor;
+        if (crank != null && UnityEngine.XR.XRSettings.isDeviceActive) TakeCap();
 
         if (winder != null)
         {

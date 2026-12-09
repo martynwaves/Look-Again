@@ -1,5 +1,5 @@
 // Without a headset, spawns the XR Interaction Simulator for mouse and keyboard play, its controllers starting where hands rest.
-// Also hides a few harmless log messages in the Editor, in and out of Play mode.
+// Also stops its Q and E keys lowering or lifting the view off the floor, and hides a few harmless log messages in the Editor, in and out of Play mode.
 
 using System;
 using System.Collections.Generic;
@@ -58,6 +58,18 @@ public static class DevSetup
         simulator.name = prefab.name;
         Object.DontDestroyOnLoad(simulator);
         RestSimulatedControllers(simulator);
+        KeepOnTheFloor(simulator);
+    }
+
+    // The simulator's Q and E move the view straight down or up, off the player's height, which the game has no use for
+    static void KeepOnTheFloor(GameObject simulator)
+    {
+        XRInteractionSimulator controls = simulator.GetComponentInChildren<XRInteractionSimulator>();
+        InputAction vertical = controls != null ? controls.translateYInput?.inputActionReference?.action : null;
+        if (vertical == null) return;
+        for (int i = 0; i < vertical.bindings.Count; i++)
+            if (vertical.bindings[i].isPartOfComposite && vertical.bindings[i].path is "<Keyboard>/q" or "<Keyboard>/e")
+                vertical.ApplyBindingOverride(i, new InputBinding { overridePath = "" });
     }
 
     // The simulator starts its controllers just under the eyes, which shows the hands huge and close; its starting poses are private

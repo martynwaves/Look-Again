@@ -1,5 +1,5 @@
 // Short lines that teach the player as they go, each shown until they've done the thing once: bringing a far-held item closer,
-// stowing a carried item on the belt, and pulling a door open by its handle. Other scripts can make tips in the same style.
+// and stowing a carried item on the belt. Other scripts can make tips in the same style.
 
 using TMPro;
 using UnityEngine;
@@ -22,14 +22,9 @@ public class PlayerHints : MonoBehaviour
     [Tooltip("How large a line is from a meter away; it grows with distance so it reads the same anywhere.")]
     [SerializeField] float fontSize = 0.12f;
 
-    [Tooltip("How near a door must be, in meters, and how squarely looked at, in degrees, for its line to show.")]
-    [SerializeField] float doorDistance = 2.5f, doorAngle = 30f;
-
     NearFarInteractor[] hands;
     TMP_Text[] handTips;
-    TMP_Text doorTip;
     bool[] wasFar;
-    Door[] doors;
     Camera view;
     bool pulledIn;
 
@@ -41,10 +36,6 @@ public class PlayerHints : MonoBehaviour
         handTips = new TMP_Text[hands.Length];
         wasFar = new bool[hands.Length];
         for (int i = 0; i < hands.Length; i++) handTips[i] = CreateTip();
-        doorTip = CreateTip();
-        doorTip.text = "Grab the handle and pull";
-        doorTip.alignment = TextAlignmentOptions.Center;
-        doorTip.rectTransform.pivot = new Vector2(0.5f, 0.5f);
     }
 
     void OnDestroy()
@@ -52,14 +43,11 @@ public class PlayerHints : MonoBehaviour
         if (instance == this) instance = null;
     }
 
-    void Start() => doors = FindObjectsByType<Door>();
-
     void LateUpdate()
     {
         if (view == null) return;
         bool headset = UnityEngine.XR.XRSettings.isDeviceActive;
         for (int i = 0; i < hands.Length; i++) LayOutHand(i, headset);
-        LayOutDoor(headset);
     }
 
     // Beside what a hand holds: far out on a laser (or dragged far off by the mouse), how to pull it in; otherwise, if carried, how to put it on the belt
@@ -93,50 +81,6 @@ public class PlayerHints : MonoBehaviour
         float distance = Vector3.Distance(eyes, size.center);
         Vector3 right = Vector3.Cross(Vector3.up, size.center - eyes).normalized;
         Place(tip, size.center + right * (size.extents.magnitude + 0.04f * distance));
-    }
-
-    // By the handle of the nearest door looked at, until the player has grabbed one
-    void LayOutDoor(bool headset)
-    {
-        Vector3 at = default;
-        bool shown = false;
-        if (!Door.EverGrabbed && doors != null)
-        {
-            Transform head = view.transform;
-            float nearest = doorDistance;
-            foreach (Door door in doors)
-            {
-                if (door == null || door.Locked) continue;
-                Vector3 handle = Handle(door, head.position);
-                float distance = Vector3.Distance(handle, head.position);
-                if (distance > nearest || Vector3.Angle(head.forward, handle - head.position) > doorAngle) continue;
-                nearest = distance;
-                at = handle + Vector3.up * 0.12f;
-                shown = true;
-            }
-        }
-        if (!shown)
-        {
-            if (doorTip.gameObject.activeSelf) doorTip.gameObject.SetActive(false);
-            return;
-        }
-        doorTip.text = headset ? "Grab the handle and pull" : "Click the handle and drag\nto open the door";
-        Place(doorTip, at);
-    }
-
-    // The door's handle nearest the eyes, else its middle
-    static Vector3 Handle(Door door, Vector3 eyes)
-    {
-        Vector3 best = door.transform.position;
-        float bestDistance = float.MaxValue;
-        foreach (Collider part in door.GetComponentsInChildren<Collider>())
-        {
-            if (!part.name.ToLowerInvariant().Contains("knob") && !part.name.ToLowerInvariant().Contains("handle")) continue;
-            float distance = (part.bounds.center - eyes).sqrMagnitude;
-            if (distance < bestDistance) { bestDistance = distance; best = part.bounds.center; }
-        }
-        if (bestDistance == float.MaxValue && door.TryGetComponent(out Collider body)) best = body.bounds.center;
-        return best;
     }
 
     static Bounds Size(XRGrabInteractable item)

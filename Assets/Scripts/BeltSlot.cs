@@ -1,6 +1,6 @@
 // A slot on the belt: of the free slots an item is near, only the nearest previews it and takes it, gliding it gently into place by its middle, facing out.
 // The preview shows the item still, as it will sit once stowed, leaving out text and any part that's hidden or has no mesh yet.
-// In a headset a stowed item is handed out by the belt when a grip is squeezed: to a laser pointed at it, or to a hand right at it, whichever neighbour is nearest; stowed, it follows the belt exactly.
+// In a headset a stowed item is handed out by the belt when a grip is squeezed with the hand right at it, whichever neighbour is nearest; stowed, it follows the belt exactly.
 
 using System.Collections.Generic;
 using TMPro;
@@ -51,123 +51,61 @@ public class BeltSlot : XRSocketInteractor
     // Set while the belt itself hands a stowed item to a hand
     public static bool TakingOut { get; set; }
 
-    // The layer stowed items' colliders are on, which the hands' lasers pass through in a headset, so a vase on the floor beyond the belt is still reached
+    // The layer stowed items' colliders are on, which the hands pass through in a headset, so a vase on the floor beyond the belt is still reached
     public const string StowedLayer = "Stowed";
 
-    // How near a laser must pass a stowed item to take it without hitting it, as the sine of the angle it misses by; how near the hand must be to its surface to take it
-    // wherever the laser points; and how near the hand must be to anything loose for that to come first instead
-    const float Aimed = 0.06f, Touch = 0.05f, LooseTouch = 0.1f;
+    // How near the hand must be to a stowed item's surface to take it, and how near to anything loose for that to come first instead
+    const float Touch = 0.08f, LooseTouch = 0.1f;
     static readonly List<IXRInteractable> interactables = new();
+    static readonly List<Transform> stowedItems = new(), looseItems = new();
 
-    // The stowed item a hand should take when its grip is squeezed, or null, and the spot on it its laser leads to
-    public static XRGrabInteractable ChooseFor(NearFarInteractor hand, out Vector3 spot)
+    // The stowed item a hand should take when its grip is squeezed, or null
+    public static XRGrabInteractable ChooseFor(NearFarInteractor hand)
     {
-        var stowed = new List<Transform>();
+        stowedItems.Clear();
         foreach (BeltSlot slot in slots)
-            if (slot.HoldsByMiddle && slot.hasSelection && slot.firstInteractableSelected is XRGrabInteractable item) stowed.Add(item.transform);
+            if (slot.HoldsByMiddle && slot.hasSelection && slot.firstInteractableSelected is XRGrabInteractable item) stowedItems.Add(item.transform);
         // Loose: anything else the hand could take, such as a vase, a door or what the other hand holds
-        var loose = new List<Transform>();
+        looseItems.Clear();
         hand.interactionManager.GetRegisteredInteractables(interactables);
         foreach (IXRInteractable interactable in interactables)
             if (interactable is XRBaseInteractable other && other.isActiveAndEnabled && (other.interactionLayers & hand.interactionLayers) != 0 && other.GetComponentInParent<XRGrabInteractable>() is not { firstInteractorSelecting: XRSocketInteractor })
-                loose.Add(other.transform);
-        Transform from = hand.TryGetComponent(out CurveInteractionCaster caster) && caster.castOrigin != null ? caster.castOrigin : hand.transform;
-        Transform chosen = ChooseStowed(hand.transform.position, new Ray(from.position, from.forward), stowed, loose, out spot);
+                looseItems.Add(other.transform);
+        Transform chosen = ChooseStowed(hand.transform.position, stowedItems, looseItems);
         return chosen != null ? chosen.GetComponent<XRGrabInteractable>() : null;
     }
 
-    // The same choice from plain positions, so it can be checked without a headset. The laser takes what it runs into; just passing a stowed item,
-    // it takes it unless it passes something loose more closely; and a hand right at a stowed item takes that wherever its laser points
-    public static Transform ChooseStowed(Vector3 hand, Ray laser, IReadOnlyList<Transform> stowed, IReadOnlyList<Transform> loose, out Vector3 spot)
+    // The same choice from plain positions, so it can be checked without a headset: the stowed item the hand is right at, unless something loose is nearer it
+    public static Transform ChooseStowed(Vector3 hand, IReadOnlyList<Transform> stowed, IReadOnlyList<Transform> loose)
     {
-        spot = default;
-        Transform aimed = null, touched = null;
-        Vector3 aimedSpot = default, touchedSpot = default;
-        float bestAim = Aimed, bestCentred = float.MaxValue, bestTouch = Touch;
+        Transform touched = null;
+        float bestTouch = Touch;
         foreach (Transform item in stowed)
         {
-            float off = float.MaxValue, away = float.MaxValue;
-            Vector3 itemSpot = default, byHand = default;
-            foreach (Collider part in item.GetComponentsInChildren<Collider>())
-            {
-                if (!part.enabled || part.isTrigger) continue;
-                Vector3 closest = Closest(part, hand);
-                float partAway = Vector3.Distance(closest, hand);
-                if (partAway < away)
-                {
-                    away = partAway;
-                    byHand = closest;
-                }
-                float partOff = Miss(part, laser, 3f, out Vector3 partSpot);
-                if (partOff < off)
-                {
-                    off = partOff;
-                    itemSpot = partSpot;
-                }
-            }
-            if (off == float.MaxValue) itemSpot = byHand;
+            float away = Away(item, hand);
             if (away < bestTouch)
             {
                 bestTouch = away;
                 touched = item;
-                touchedSpot = itemSpot;
-            }
-            // Between two the laser runs right through, the one it runs nearer the middle of
-            Vector3 toMiddle = item.TransformPoint(LocalMiddle(item)) - laser.origin;
-            float along = Vector3.Dot(toMiddle, laser.direction);
-            float centred = along > 0f ? (toMiddle - laser.direction * along).magnitude / toMiddle.magnitude : 1f;
-            if (off < bestAim || off == 0f && bestAim == 0f && centred < bestCentred)
-            {
-                bestAim = off;
-                bestCentred = centred;
-                aimed = item;
-                aimedSpot = itemSpot;
             }
         }
-        if (aimed == null && touched == null) return null;
-
-        float looseAway = float.MaxValue, looseOff = float.MaxValue;
-        foreach (Transform item in loose)
-            foreach (Collider part in item.GetComponentsInChildren<Collider>())
-            {
-                if (!part.enabled || part.isTrigger) continue;
-                looseAway = Mathf.Min(looseAway, Vector3.Distance(Closest(part, hand), hand));
-                float off = Miss(part, laser, 10f, out Vector3 near);
-                if (off < looseOff && InSight(laser.origin, near, part)) looseOff = off;
-            }
-        if (looseAway <= LooseTouch && (touched == null || looseAway < bestTouch)) return null;
-
-        if (aimed != null && (bestAim == 0f || bestAim < looseOff))
-        {
-            spot = aimedSpot;
-            return aimed;
-        }
-        spot = touchedSpot;
-        return touched;
+        if (touched == null) return null;
+        float looseAway = float.MaxValue;
+        foreach (Transform item in loose) looseAway = Mathf.Min(looseAway, Away(item, hand));
+        return looseAway <= LooseTouch && looseAway < bestTouch ? null : touched;
     }
 
-    // Whether no wall or piece of furniture stands between a laser's start and a spot on something
-    static bool InSight(Vector3 from, Vector3 spot, Collider part) =>
-        !Physics.Linecast(from, Vector3.MoveTowards(spot, from, 0.02f), out RaycastHit block, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || block.collider == part || block.collider.attachedRigidbody != null;
+    // How far a point is from the nearest solid part of an item
+    static float Away(Transform item, Vector3 point)
+    {
+        float away = float.MaxValue;
+        foreach (Collider part in item.GetComponentsInChildren<Collider>())
+            if (part.enabled && !part.isTrigger) away = Mathf.Min(away, Vector3.Distance(Closest(part, point), point));
+        return away;
+    }
 
     // The nearest point of a collider; a hollow mesh can't give its own, so its box does
-    static Vector3 Closest(Collider part, Vector3 point) => part is MeshCollider { convex: false } ? part.bounds.ClosestPoint(point) : part.ClosestPoint(point);
-
-    // How far a laser misses a collider, as the sine of the angle from its start, zero when it hits; and the spot on it the laser passes nearest
-    static float Miss(Collider part, Ray laser, float reach, out Vector3 spot)
-    {
-        if (part.Raycast(laser, out RaycastHit hit, reach))
-        {
-            spot = hit.point;
-            return 0f;
-        }
-        Vector3 from = laser.origin, along = laser.direction;
-        Vector3 onLaser = from + along * Mathf.Clamp(Vector3.Dot(part.bounds.center - from, along), 0f, reach);
-        for (int i = 0; i < 3; i++) onLaser = from + along * Mathf.Clamp(Vector3.Dot(Closest(part, onLaser) - from, along), 0f, reach);
-        spot = Closest(part, onLaser);
-        if (Vector3.Dot(spot - from, along) <= 0.02f) return float.MaxValue;
-        return (spot - onLaser).magnitude / (spot - from).magnitude;
-    }
+    public static Vector3 Closest(Collider part, Vector3 point) => part is MeshCollider { convex: false } ? part.bounds.ClosestPoint(point) : part.ClosestPoint(point);
 
     [Tooltip("Seconds a taken item takes to glide from where it was into place.")]
     [SerializeField] float glideTime = 0.45f;

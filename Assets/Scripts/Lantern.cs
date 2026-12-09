@@ -58,7 +58,7 @@ public class Lantern : HeldTool
         if (raisedPoint != null) raisedAt = raisedPoint.localPosition;
         base.Awake();
         if (item != null) lantern = item.GetComponent<LanternLight>();
-        windTip = CreateTip("Grip the cap with your other hand\nand turn it to wind the lantern");
+        windTip = CreateTip("Grip by the cap with your other hand\nand circle it to wind the lantern");
     }
 
     protected override void LayOut(float eased)

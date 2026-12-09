@@ -1,5 +1,5 @@
-// Poses a hand model on a controller: the grip curls the lower fingers, the trigger curls the index, and the hand closes around whatever it holds.
-// Works on a mirrored copy of the same hand too. Without a headset it tilts up to reach forward, and scripts can steer it off the controller onto something.
+// Poses a hand model on a controller: the grip curls the lower fingers, the trigger curls the index, the hand closes around whatever it holds, and an empty hand points near a phone's buttons.
+// Its fingertip is what pokes buttons. Works on a mirrored copy of the same hand too. Without a headset it tilts up to reach forward, and scripts can steer it off the controller onto something.
 
 using System.Collections.Generic;
 using UnityEngine;
@@ -41,6 +41,12 @@ public class HandPoser : MonoBehaviour
     [Tooltip("Seconds the hand takes to move onto something steering it, and back to its controller.")]
     [SerializeField] float steerTime = 0.25f;
 
+    [Tooltip("How near a phone's button the controller must come for an empty hand to point its index finger, in meters. It stops a little further out.")]
+    [SerializeField] float pointReach = 0.2f;
+
+    [Tooltip("How far the other fingers and the thumb curl while pointing.")]
+    [SerializeField, Range(0f, 1f)] float pointCurl = 0.9f, pointThumbCurl = 0.7f;
+
     static readonly string[] Names = { "Thumb", "Index", "Middle", "Ring", "Pinky" };
     static readonly List<HandPoser> hands = new();
 
@@ -75,7 +81,8 @@ public class HandPoser : MonoBehaviour
     readonly float[] curls = new float[5];
     Renderer[] looks;
     Pose placed;
-    bool tilted;
+    bool tilted, pointing;
+    Transform indexTip, pokePoint;
 
     // The palm in this object's own space: its middle, the way it faces and the way the fingers point
     Vector3 palmMiddle, palmFacing, palmFingers;
@@ -129,6 +136,14 @@ public class HandPoser : MonoBehaviour
                 fingers[f][j] = new Joint { bone = bone, rest = bone.localRotation, axis = axis };
             }
         }
+        indexTip = fingers[1][2].bone.GetChild(0);
+    }
+
+    // The controller's poke point, which the fingertip carries; its interactor may make it only on waking
+    void Start()
+    {
+        XRPokeInteractor poke = transform.parent != null ? transform.parent.GetComponentInChildren<XRPokeInteractor>(true) : null;
+        if (poke != null) pokePoint = poke.attachTransform;
     }
 
     Vector3 Local(Vector3 direction) => model.worldToLocalMatrix.MultiplyVector(direction);
@@ -141,6 +156,16 @@ public class HandPoser : MonoBehaviour
     }
 
     static float Read(InputActionProperty input) => input.action != null ? input.action.ReadValue<float>() : 0f;
+
+    // Whether this hand's interactor is on a phone's button or pressing it, as the mouse's laser does, so it points rather than makes a fist
+    bool OnButton()
+    {
+        if (interactor == null) return false;
+        if (interactor.hasSelection) return interactor.firstInteractableSelected is Component held && held.TryGetComponent(out PhoneButton _);
+        foreach (var hovered in interactor.interactablesHovered)
+            if (hovered is Component part && part.TryGetComponent(out PhoneButton _)) return true;
+        return false;
+    }
 
     // Steers the hand for this frame: its palm's middle to a point, facing one way with the fingers pointing another, all in some object's space.
     // Once no longer steered it eases back onto its controller
@@ -163,12 +188,16 @@ public class HandPoser : MonoBehaviour
         steered = Mathf.MoveTowards(steered, Steering ? 1f : 0f, Time.deltaTime / Mathf.Max(steerTime, 0.001f));
         if (fingers[0] == null) return;
         float pressGrip = Read(grip), pressTrigger = Read(trigger);
-        float hold = interactor != null && interactor.hasSelection ? holdCurl : 0f;
+        bool onButton = OnButton();
+        bool holding = interactor != null && interactor.hasSelection && !onButton;
+        float hold = holding ? holdCurl : 0f;
         float blend = 1f - Mathf.Exp(-follow * Time.deltaTime);
+        Vector3 at = transform.parent != null ? transform.parent.position : transform.position;
+        pointing = !holding && !Steering && (onButton || PhoneButton.DistanceToNearest(at) < (pointing ? pointReach * 1.3f : pointReach));
 
         for (int f = 0; f < 5; f++)
         {
-            float target = Steering ? steerCurl : f switch
+            float target = Steering ? steerCurl : pointing ? f switch { 0 => pointThumbCurl, 1 => 0f, _ => pointCurl } : f switch
             {
                 0 => Mathf.Max(0.6f * pressGrip + 0.4f * pressTrigger, hold),
                 1 => Mathf.Max(pressTrigger, hold),
@@ -191,8 +220,14 @@ public class HandPoser : MonoBehaviour
     {
         Quaternion tilt = tilted ? Quaternion.Euler(-keyboardTilt, 0f, 0f) : Quaternion.identity;
         transform.SetLocalPositionAndRotation(tilt * placed.position, tilt * placed.rotation);
-        if (steered <= 0f || steerSpace == null) return;
+        if (steered > 0f && steerSpace != null) MoveOntoSteered();
+        // Pokes land where the finger is seen
+        if (pokePoint != null && indexTip != null) pokePoint.position = indexTip.position;
+    }
 
+    // Blends the hand toward where it's steered
+    void MoveOntoSteered()
+    {
         // Matches the palm's facing and fingers, through this object's scale, which mirrors the right hand
         Vector3 scale = transform.localScale;
         Quaternion own = Quaternion.LookRotation(Vector3.Scale(palmFingers, scale), Vector3.Scale(palmFacing, scale));

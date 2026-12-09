@@ -41,6 +41,22 @@ public class FallingPainting : MonoBehaviour
         hungRotation = transform.rotation;
     }
 
+    void Start()
+    {
+        if (TestSwitches.StartVasesSolved) SolveNow();
+    }
+
+    // Every vase back in place and the painting already down, at once and silently
+    public void SolveNow()
+    {
+        if (Fallen) return;
+        foreach (VaseSpot spot in spots)
+            if (spot != null) spot.FillNow();
+        Fallen = true;
+        elapsed = Duration;
+        Pose(Duration);
+    }
+
     void Update()
     {
         if (!Fallen)

@@ -1,8 +1,9 @@
 // Where a vase once stood, marked by a silhouette seen only through the spectral camera.
-// Bringing the vase close snaps it into place for good, and the silhouette and its dust fade away.
+// Bringing the vase close while holding it snaps it into place for good, and the silhouette and its dust fade away; carried past on the belt, it doesn't.
 
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 public class VaseSpot : MonoBehaviour
 {
@@ -51,8 +52,8 @@ public class VaseSpot : MonoBehaviour
     {
         if (!Filled)
         {
-            // Middles rather than bases, so a vase held tilted over its silhouette still counts
-            if (vase != null)
+            // Only while a hand or the mouse holds it, not stowed on the belt; middles rather than bases, so a vase held tilted over its silhouette still counts
+            if (vase != null && vase.isSelected && vase.firstInteractorSelecting is not XRSocketInteractor)
             {
                 Vector3 vaseMiddle = vaseRenderer != null ? vaseRenderer.bounds.center : vase.transform.position;
                 if ((vaseMiddle - middle).sqrMagnitude <= snapRadius * snapRadius) Snap();
@@ -77,8 +78,19 @@ public class VaseSpot : MonoBehaviour
         }
     }
 
+    // Puts the vase back at once, silently, its silhouette and dust already gone, as when the puzzle starts solved
+    public void FillNow()
+    {
+        if (Filled || vase == null) return;
+        Snap(false);
+        settled = faded = 1f;
+        vase.transform.SetPositionAndRotation(transform.position, transform.rotation);
+        if (silhouette != null) silhouette.enabled = false;
+        if (dust != null) dust.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+    }
+
     // Takes the vase out of the player's hand if held, and fixes it here
-    void Snap()
+    void Snap(bool heard = true)
     {
         Filled = true;
         if (vase.isSelected) vase.interactionManager.CancelInteractableSelection((IXRSelectInteractable)vase);
@@ -91,6 +103,6 @@ public class VaseSpot : MonoBehaviour
         fromPosition = vase.transform.position;
         fromRotation = vase.transform.rotation;
         if (dust != null) dust.Stop(true, ParticleSystemStopBehavior.StopEmitting);
-        Sfx.Play(settleSound);
+        if (heard) Sfx.Play(settleSound);
     }
 }

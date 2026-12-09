@@ -38,8 +38,7 @@ public class SpiritPoses : MonoBehaviour
     void Update()
     {
         if (poses == null || poses.Length == 0) return;
-        Vector3 middle = look != null ? look.bounds.center : transform.position;
-        if (SpectralCamera.Sees(middle, seenDistance))
+        if (look != null ? SpectralCamera.Sees(look.bounds, seenDistance) : SpectralCamera.Sees(transform.position, seenDistance))
         {
             unseen = 0f;
             changed = false;

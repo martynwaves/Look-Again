@@ -169,7 +169,7 @@ public class Belt : MonoBehaviour
         HelpGrab();
     }
 
-    // In a headset, a grip squeezed with an empty hand takes the stowed item the belt chooses for it, which its laser shows: pointed at, or right by the hand
+    // In a headset, a grip squeezed with an empty hand takes the stowed item the belt chooses for it: the one right by the hand
     void HelpGrab()
     {
         foreach (BeltPointer pointer in pointers)
@@ -178,7 +178,7 @@ public class Belt : MonoBehaviour
         foreach (NearFarInteractor hand in hands)
         {
             if (hand == null || !hand.isActiveAndEnabled || hand.hasSelection || !hand.logicalSelectState.wasPerformedThisFrame) continue;
-            XRGrabInteractable nearest = hand.TryGetComponent(out BeltPointer pointer) ? pointer.Chosen : BeltSlot.ChooseFor(hand, out _);
+            XRGrabInteractable nearest = hand.TryGetComponent(out BeltPointer pointer) ? pointer.Chosen : BeltSlot.ChooseFor(hand);
             if (nearest == null) continue;
             nearest.interactionManager.SelectExit(nearest.firstInteractorSelecting, (IXRSelectInteractable)nearest);
             BeltSlot.TakingOut = true;

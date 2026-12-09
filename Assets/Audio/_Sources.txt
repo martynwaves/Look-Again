@@ -31,3 +31,7 @@ Ambience/Whisper.ogg               Kenney voiceover pack, Female/you_lose.ogg, m
 Ambience/TV Static.ogg             Micro Pack Record Fuzzies/Good Clean Noise.wav
 Ambience/Watcher Sting.ogg         bb Novice Cello/C2 - Sforzando 1.wav
 Ambience/Phone Ring.ogg            kenney_impactsounds/impactBell_heavy_000.ogg, re-struck 20 times a second like an old phone's bell
+
+Not from the collection above, so check its own licence before shipping:
+Interactions/Phone Button Press.ogg    dragon-studio-button-press-382713.mp3 (the press click)
+Interactions/Phone Button Release.ogg  dragon-studio-button-press-382713.mp3 (the release click)
